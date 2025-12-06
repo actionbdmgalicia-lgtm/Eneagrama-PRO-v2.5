@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>Eneagrama Pro v7</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    
+    <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-firestore-compat.js"></script>
+
+    <style>
+        :root { --primary: #4f46e5; --bg: #f3f4f6; --text: #1f2937; --highlight: #4338ca; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--text); padding: 20px; display: flex; justify-content: center; margin: 0; }
+        .container { width: 100%; max-width: 900px; background: white; padding: 25px; border-radius: 15px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); margin-bottom: 50px; }
+        
+        .hidden { display: none !important; }
+        .btn { padding: 14px 20px; border-radius: 8px; border: none; font-size: 1rem; cursor: pointer; font-weight: 600; width: 100%; margin-bottom: 10px; display:flex; align-items:center; justify-content:center; gap:8px;}
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn-primary { background: var(--primary); color: white; }
+        .btn-secondary { background: #e5e7eb; color: #374151; }
+        .btn-outline { border: 2px solid #e5e7eb; background: white; color: #374151; }
+        .btn-google { background: #db4437; color: white; }
+        
+        .header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 15px; border-bottom: 1px solid #eee; margin-bottom: 20px; }
+        .user-avatar { width: 32px; height: 32px; border-radius: 50%; margin-right: 10px; object-fit: cover; }
+
+        .question-box { min-height: 120px; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 1.3em; font-weight: 600; margin: 20px 0; line-height: 1.4; padding: 0 10px; }
+        
+        .options-grid { display: flex; flex-direction: column; gap: 8px; }
+        
+        .btn-option { background: white; border: 2px solid #e5e7eb; text-align: left; padding: 15px; font-size: 1em; color: #555; transition: all 0.2s; }
+        .btn-option:hover { border-color: #cbd5e1; background: #f8fafc; }
+        
+        /* ESTILO PARA LA OPCIÓN SELECCIONADA (MEMORIA VISUAL) */
+        .btn-option.selected { 
+            background-color: var(--primary) !important; 
+            color: white !important; 
+            border-color: var(--highlight) !important; 
+            box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.3);
+        }
+        .btn-option.selected strong { color: white !important; }
+
+        .progress-bar { height: 8px; background: #e5e7eb; border-radius: 4px; overflow: hidden; margin-top: 5px; }
+        .progress-fill { height: 100%; background: var(--primary); width: 0%; transition: width 0.3s; }
+
+        .dashboard-table { width: 100%; border-collapse: collapse; font-size: 0.9em; margin-top: 20px; }
+        .dashboard-table th { text-align: left; background: #f9fafb; padding: 10px; border-bottom: 2px solid #e5e7eb; }
+        .dashboard-table td { padding: 10px; border-bottom: 1px solid #eee; }
+        input[type="checkbox"] { width: 18px; height: 18px; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <div id="userInfo" style="display:flex; align-items:center; font-size:0.9em; color:#666;">Cargando...</div>
+        <div style="display:flex; gap:10px">
+            <button id="dashboardBtn" class="btn btn-outline" style="width:auto; padding:8px 15px; display:none;" onclick="showDashboard()">📊 Mis Tests</button>
+            <button id="authBtn" class="btn btn-primary" style="width:auto; padding:8px 15px;" onclick="toggleAuth()">Cuenta</button>
+        </div>
+    </div>
+
+    <div id="view-login" class="hidden" style="text-align:center; padding:40px 0;">
+        <h2>Test Eneagrama Profesional</h2>
+        <p style="color:#666; margin-bottom:30px;">Inicia sesión para guardar historial detallado y exportar datos.</p>
+        <div style="max-width:300px; margin:0 auto;">
+            <button class="btn btn-google" onclick="googleLogin()">Entrar con Google</button>
+            <div style="margin: 15px 0; color:#ccc;">— O —</div>
+            <button class="btn btn-secondary" onclick="startGuest()">Continuar como Invitado</button>
+        </div>
+    </div>
+
+    <div id="view-quiz" class="hidden">
+        <div style="margin-bottom: 20px;">
+            <div style="display:flex; justify-content:space-between; font-size:0.85em; color:#666;">
+                <span id="prog-text">Pregunta 1</span>
+                <span id="prog-pct">0%</span>
+            </div>
+            <div class="progress-bar"><div class="progress-fill" id="prog-fill"></div></div>
+        </div>
+
+        <div class="question-box" id="question-text">...</div>
+
+        <div id="options-container" class="options-grid"></div>
+
+        <div style="margin-top:20px;">
+            <button class="btn btn-secondary" onclick="prevQuestion()" id="btn-back" disabled>⬅ Atrás</button>
+        </div>
+    </div>
+
+    <div id="view-confirm" class="hidden" style="text-align:center; padding:30px 0;">
+        <h3>¡Test Completado!</h3>
+        <p>Has respondido todas las preguntas.</p>
+        <div style="display:flex; gap:10px; justify-content:center; margin-top:20px;">
+            <button class="btn btn-secondary" style="width:auto" onclick="backToQuiz()">Revisar Atrás</button>
+            <button class="btn btn-primary" style="width:auto" onclick="calculateAndFinish()">Ver Resultados 🏁</button>
+        </div>
+    </div>
+
+    <div id="view-results" class="hidden">
+        <h2 id="result-title" style="text-align:center;">Resultados</h2>
+        <div style="position: relative; height: 350px; width: 100%;">
+            <canvas id="radarChart"></canvas>
+        </div>
+        <div id="results-details" style="margin-top:30px;"></div>
+        <div style="margin-top:30px; display:grid; gap:10px;">
+            <button class="btn btn-primary" onclick="downloadPDF()">Descargar PDF (Resumen)</button>
+            <button class="btn btn-secondary" onclick="startNewTest()">Hacer Nuevo Test</button>
+            <button class="btn btn-outline" onclick="showDashboard()">Ir a Mis Tests</button>
+        </div>
+    </div>
+
+    <div id="view-dashboard" class="hidden">
+        <h2>📂 Mis Eneagramas</h2>
+        <p style="font-size:0.9em; color:#666;">Gestiona tu historial o descarga el detalle completo.</p>
+        
+        <div style="margin-bottom:20px; text-align:right;">
+             <button class="btn btn-primary" style="width:auto; display:inline-flex;" onclick="startNewTest()">➕ Hacer Nuevo Test</button>
+        </div>
+
+        <div style="overflow-x:auto;">
+            <table class="dashboard-table">
+                <thead>
+                    <tr>
+                        <th style="width:30px;"><input type="checkbox" onclick="toggleAll(this)"></th>
+                        <th>Fecha</th>
+                        <th>Dominante</th>
+                        <th>Puntos</th>
+                    </tr>
+                </thead>
+                <tbody id="dash-table-body"></tbody>
+            </table>
+        </div>
+        <div style="display:flex; gap:10px; margin-top:20px; flex-wrap:wrap;">
+            <button class="btn btn-secondary" style="width:auto;" onclick="calcAverage()">Ver Promedio</button>
+            <button class="btn btn-outline" style="width:auto; border-color:#22c55e; color:#22c55e;" onclick="exportDetailedCSV()">📥 Excel Detallado (Preguntas)</button>
+            <button class="btn btn-secondary" style="width:auto;" onclick="deleteSelected()">Borrar</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ===============================================
+    // 1. CONFIGURACIÓN FIREBASE (¡PEGA TUS CLAVES!)
+    // ===============================================
+    const firebaseConfig = {
+  apiKey: "AIzaSyDcoQhO7rtDw6XwS0uSofLs1-TXtq-Tt-I",
+  authDomain: "eneagramaapp-8f705.firebaseapp.com",
+  projectId: "eneagramaapp-8f705",
+  storageBucket: "eneagramaapp-8f705.firebasestorage.app",
+  messagingSenderId: "706537354558",
+  appId: "1:706537354558:web:0d9f23a81f0f5a6f6b286f"
+};
+
+    // VARIABLES SISTEMA
+    let db, auth, user = null;
+    let allQuestions = [];
+    
+    // MEMORIA DE RESPUESTAS (Array de objetos: {val: 3, text: "...", type: 1})
+    let userAnswers = []; 
+    
+    let currentQIndex = 0;
+    let dashboardData = [];
+
+    // NOMBRES TIPOS
+    const typeNames = {1:"T1: Reformador", 2:"T2: Ayudador", 3:"T3: Triunfador", 4:"T4: Individualista", 5:"T5: Investigador", 6:"T6: Leal", 7:"T7: Entusiasta", 8:"T8: Desafiador", 9:"T9: Pacificador"};
+
+    // LAS 135 PREGUNTAS
+    const questionsRaw = {
+        1: ["Me esfuerzo por hacer las cosas perfectamente.", "Suelo corregir a los demás cuando se equivocan.", "Me siento culpable cuando no soy productivo.", "Tengo un fuerte sentido del bien y del mal.", "Soy muy organizado y ordenado.", "Me molesta que las normas no se respeten.", "A menudo reprimo mi ira para mantener la compostura.", "Soy crítico conmigo mismo y con los demás.", "Siento que es mi responsabilidad mejorar las cosas.", "Detesto la mediocridad y la dejadez.", "Soy disciplinado y trabajador.", "Me preocupa cometer errores.", "Valoro la honestidad por encima de todo.", "A veces parezco rígido o inflexible.", "Busco la justicia y la equidad."],
+        2: ["Mis sentimientos se ven heridos con facilidad.", "Siento que necesito ser necesitado por los demás.", "A menudo antepongo las necesidades ajenas a las mías.", "Me cuesta mucho decir 'no' a las personas.", "Soy muy afectuoso y expresivo con mis emociones.", "Me gusta hacer sentir especiales a las personas.", "A veces siento que doy mucho y recibo poco.", "Me enorgullezco de ser una persona generosa.", "Intuyo lo que los demás necesitan antes de que lo pidan.", "Me preocupa no caer bien a la gente.", "Busco conectar emocionalmente con los otros.", "A veces soy un poco posesivo con mis amigos.", "Me gusta aconsejar y cuidar a la gente.", "Escondo mis propias necesidades para no molestar.", "Me siento bien cuando alguien depende de mi ayuda."],
+        3: ["Me importa mucho mi imagen y reputación.", "Soy muy competitivo y me gusta ganar.", "Me adapto fácilmente a diferentes ambientes para encajar.", "Siento pánico al fracaso.", "Me mantengo ocupado logrando objetivos constantemente.", "A veces dejo de lado mis sentimientos para ser eficiente.", "Me gusta ser admirado por mis logros.", "Soy camaleónico, cambio según con quién esté.", "Me motivo con metas claras y recompensas.", "Me impacienta la gente lenta o ineficaz.", "Siento que valgo por lo que consigo, no por lo que soy.", "Soy bueno vendiendo ideas o proyectos.", "Me gusta destacar y ser el mejor.", "Evito hablar de mis inseguridades.", "Trabajo duro para asegurar mi éxito."],
+        4: ["Me siento diferente a la mayoría de las personas.", "Suelo ponerme melancólico sin razón aparente.", "Busco un significado profundo en mi vida.", "Odio lo ordinario y vulgar.", "Soy muy sensible a la belleza y el arte.", "A veces envidio lo que otros tienen y yo no.", "Me siento incomprendido frecuentemente.", "Mis emociones son intensas y cambiantes.", "Me atrae lo dramático y lo trágico.", "Me gusta ser único y original.", "A veces me retiro a mi mundo de fantasía.", "Me cuesta dejar ir el pasado y las heridas.", "Valoro la autenticidad emocional.", "Siento que algo falta en mi vida.", "Soy introspectivo y reservado."],
+        5: ["Necesito mucho tiempo a solas para recargarme.", "Me gusta observar y analizar antes de participar.", "Valoro el conocimiento y la competencia técnica.", "Me siento agobiado si me demandan muchas emociones.", "Soy reservado con mi vida privada.", "Prefiero pensar las cosas a fondo antes de actuar.", "A veces me desconecto de mis sentimientos.", "Me gusta coleccionar información o entender cómo funciona todo.", "Soy autosuficiente y minimalista.", "Me molesta que invadan mi espacio personal.", "Suelo ser callado en grupos grandes.", "Analizo las situaciones de forma objetiva.", "No me gusta pedir ayuda.", "Me siento más seguro observando desde la barrera.", "A veces me pierdo en mis pensamientos intelectuales."],
+        6: ["Suelo imaginar los peores escenarios posibles.", "Valoro la seguridad y la estabilidad.", "Soy leal a mi grupo y a mis amigos.", "Tengo dudas frecuentes y me cuesta decidir.", "Soy precavido y alerta ante los peligros.", "Me gusta seguir las normas o tener una autoridad clara.", "Desconfío de las intenciones ocultas de los demás.", "La ansiedad es una compañera frecuente.", "Me preparo para cualquier eventualidad.", "Busco el consenso antes de tomar decisiones.", "Soy responsable y comprometido.", "A veces soy defensivo o reactivo.", "Me siento más seguro sabiendo qué esperar.", "Cuestiono a la autoridad si no me da confianza.", "El miedo a veces me paraliza o me hace atacar."],
+        7: ["Me aburro fácilmente y busco nuevas experiencias.", "Soy optimista y veo el lado bueno de todo.", "Me cuesta comprometerme a largo plazo.", "Evito el dolor y las emociones negativas.", "Siempre tengo múltiples planes en mente.", "Soy espontáneo y aventurero.", "Me gusta mantener mis opciones abiertas.", "A veces soy impulsivo y disperso.", "Disfruto de la vida y los placeres.", "Me cuesta terminar lo que empiezo.", "Tengo mucha energía y entusiasmo.", "Racionalizo mis problemas para no sufrir.", "Me gusta ser el alma de la fiesta.", "Me siento atrapado si me ponen límites.", "Planifico el futuro para disfrutar el presente."],
+        8: ["Me gusta tener el control de las situaciones.", "Soy directo y digo lo que pienso sin rodeos.", "Protejo a los míos con fiereza.", "No soporto la debilidad ni que se aprovechen de otros.", "Soy una persona fuerte y dominante.", "A veces intimido a los demás sin querer.", "Me gustan los retos y la intensidad.", "Tengo problemas para obedecer órdenes.", "Expreso mi ira abiertamente.", "Soy decidido y tomo la iniciativa.", "Me cuesta mostrar mi vulnerabilidad.", "Lucho por lo que considero justo.", "Tengo mucha energía física y presencia.", "Prefiero pedir perdón a pedir permiso.", "No me asustan los conflictos."],
+        9: ["Evito los conflictos a toda costa.", "Me cuesta decir lo que quiero por no molestar.", "Soy una persona tranquila y fácil de llevar.", "A veces procrastino o dejo las cosas para después.", "Me adapto a lo que los demás decidan.", "Me gusta mantener la paz y la armonía.", "A veces siento que no soy importante.", "Me cuesta tomar decisiones rápidas.", "Soy buen mediador en disputas ajenas.", "A veces soy terco de forma pasiva.", "Me fusiono con los deseos de los demás.", "Disfruto de la comodidad y la rutina.", "Me cuesta reconocer mi propia ira.", "Suelo ver todos los puntos de vista.", "Busco la tranquilidad interior."]
+    };
+
+    // INICIALIZACIÓN
+    try {
+        firebase.initializeApp(firebaseConfig);
+        db = firebase.firestore();
+        auth = firebase.auth();
+        
+        auth.onAuthStateChanged(u => {
+            if(u) {
+                user = u;
+                document.getElementById('userInfo').innerHTML = `<img src="${u.photoURL}" class="user-avatar"> ${u.displayName.split(' ')[0]}`;
+                document.getElementById('authBtn').innerText = "Salir";
+                document.getElementById('dashboardBtn').style.display = 'block';
+                if(!document.getElementById('view-login').classList.contains('hidden')){
+                    startGuest(); 
+                }
+            } else {
+                user = null;
+                document.getElementById('userInfo').innerHTML = "Invitado";
+                document.getElementById('authBtn').innerText = "Entrar";
+                document.getElementById('dashboardBtn').style.display = 'none';
+                showView('view-login');
+            }
+        });
+    } catch(e) { console.error("Error Firebase:", e); }
+
+    function showView(id) {
+        ['view-login','view-quiz','view-confirm','view-results','view-dashboard'].forEach(v => document.getElementById(v).classList.add('hidden'));
+        document.getElementById(id).classList.remove('hidden');
+    }
+
+    function toggleAuth() {
+        if(user) { auth.signOut(); location.reload(); }
+        else showView('view-login');
+    }
+
+    function googleLogin() {
+        auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e => alert("Error Login: " + e.message));
+    }
+
+    // --- NUEVO TEST Y RESET ---
+    function startNewTest() {
+        startGuest();
+    }
+
+    function startGuest() {
+        initQuiz();
+        showView('view-quiz');
+    }
+
+    function initQuiz() {
+        allQuestions = [];
+        userAnswers = []; // Reiniciamos respuestas
+        currentQIndex = 0;
+        
+        for (let t = 1; t <= 9; t++) {
+            if(questionsRaw[t]) {
+                questionsRaw[t].forEach(txt => allQuestions.push({type: t, text: txt}));
+            }
+        }
+        // Shuffle
+        for (let i = allQuestions.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [allQuestions[i], allQuestions[j]] = [allQuestions[j], allQuestions[i]];
+        }
+        renderQuestion();
+    }
+
+    function renderQuestion() {
+        if(currentQIndex >= allQuestions.length) return showView('view-confirm');
+        
+        const q = allQuestions[currentQIndex];
+        document.getElementById('question-text').innerText = q.text;
+        
+        const pct = Math.round((currentQIndex / allQuestions.length) * 100);
+        document.getElementById('prog-text').innerText = `Pregunta ${currentQIndex + 1} de ${allQuestions.length}`;
+        document.getElementById('prog-pct').innerText = `${pct}%`;
+        document.getElementById('prog-fill').style.width = `${pct}%`;
+        
+        // Renderizar botones
+        const container = document.getElementById('options-container');
+        container.innerHTML = ''; 
+        
+        const labels = ["No siempre / Casi nunca", "Rara vez cierto", "Algo cierto", "Generalmente cierto", "Muy cierto"];
+        
+        // Verificar si ya teníamos respuesta guardada para esta pregunta
+        const savedAnswer = userAnswers[currentQIndex] ? userAnswers[currentQIndex].val : null;
+
+        for(let i=1; i<=5; i++) {
+            const btn = document.createElement('button');
+            btn.className = 'btn btn-option';
+            
+            // Si coincide con lo guardado, marcamos
+            if(savedAnswer === i) {
+                btn.classList.add('selected');
+            }
+
+            btn.innerHTML = `<strong>${i}</strong> - ${labels[i-1]}`;
+            btn.onclick = function() { answer(i); };
+            container.appendChild(btn);
+        }
+
+        document.getElementById('btn-back').disabled = (currentQIndex === 0);
+    }
+
+    function answer(val) {
+        // Guardar respuesta completa
+        userAnswers[currentQIndex] = {
+            val: val,
+            text: allQuestions[currentQIndex].text,
+            type: allQuestions[currentQIndex].type
+        };
+        
+        currentQIndex++;
+        if(currentQIndex < allQuestions.length) renderQuestion();
+        else showView('view-confirm');
+    }
+
+    function prevQuestion() {
+        if(currentQIndex > 0) {
+            currentQIndex--;
+            // No borramos la respuesta, solo retrocedemos índice para verla marcada
+            renderQuestion();
+        }
+    }
+
+    function backToQuiz() {
+        showView('view-quiz');
+        renderQuestion();
+    }
+
+    function calculateAndFinish() {
+        let finalScores = {1:0, 2:0, 3:0, 4:0, 5:0, 6:0, 7:0, 8:0, 9:0};
+        
+        // Sumamos recorriendo el array de respuestas
+        userAnswers.forEach(item => {
+            if(item) finalScores[item.type] += item.val;
+        });
+
+        if(user) {
+            db.collection('results').add({
+                uid: user.uid,
+                email: user.email,
+                date: new Date(),
+                scores: finalScores,
+                topType: getTopType(finalScores),
+                rawAnswers: userAnswers // Guardamos detalle completo para Excel
+            });
+        }
+        renderResultsChart(finalScores, "Tu Resultado");
+        showView('view-results');
+    }
+
+    function getTopType(sc) {
+        return Object.keys(sc).reduce((a, b) => sc[a] > sc[b] ? a : b);
+    }
+
+    let myChart = null;
+    function renderResultsChart(scoresData, title) {
+        const ctx = document.getElementById('radarChart');
+        if(myChart) myChart.destroy();
+        myChart = new Chart(ctx, {
+            type: 'radar',
+            data: {
+                labels: ['T1','T2','T3','T4','T5','T6','T7','T8','T9'],
+                datasets: [{ label: title, data: Object.values(scoresData), backgroundColor: 'rgba(79, 70, 229, 0.2)', borderColor: '#4f46e5' }]
+            },
+            options: { scales: { r: { suggestedMin:0, suggestedMax:75, angleLines:{display:true} } } }
+        });
+
+        let html = '<table style="width:100%; font-size:0.9em; border-collapse:collapse;">';
+        Object.entries(scoresData).sort((a,b)=>b[1]-a[1]).forEach(([type, val]) => {
+            let color = val > 60 ? '#22c55e' : val > 45 ? '#eab308' : val > 30 ? '#f97316' : '#ef4444';
+            html += `<tr><td style="padding:8px; border-bottom:1px solid #eee;">${typeNames[type]}</td><td style="padding:8px; border-bottom:1px solid #eee;"><div style="background:#eee; height:6px; border-radius:3px;"><div style="width:${(val/75)*100}%; background:${color}; height:100%"></div></div></td><td style="padding:8px; border-bottom:1px solid #eee;">${val}</td></tr>`;
+        });
+        html += '</table>';
+        document.getElementById('results-details').innerHTML = html;
+        document.getElementById('result-title').innerText = title;
+    }
+
+    function showDashboard() {
+        if(!user) return;
+        showView('view-dashboard');
+        const tbody = document.getElementById('dash-table-body');
+        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;">Cargando...</td></tr>';
+        
+        db.collection('results').where('uid', '==', user.uid).get().then(snap => {
+            dashboardData = [];
+            tbody.innerHTML = '';
+            if(snap.empty) return tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;">Sin datos guardados.</td></tr>';
+            
+            snap.forEach(doc => dashboardData.push({id:doc.id, ...doc.data()}));
+            dashboardData.sort((a,b) => b.date.toDate() - a.date.toDate()); // Ordenar local JS
+
+            dashboardData.forEach(d => {
+                 tbody.innerHTML += `<tr><td><input type="checkbox" class="row-select" value="${d.id}"></td><td>${d.date.toDate().toLocaleDateString()}</td><td>${typeNames[d.topType]}</td><td>${d.scores[d.topType]}</td></tr>`;
+            });
+        });
+    }
+
+    function toggleAll(src) { document.querySelectorAll('.row-select').forEach(c => c.checked = src.checked); }
+    function getSelectedIds() { return Array.from(document.querySelectorAll('.row-select:checked')).map(cb => cb.value); }
+
+    function calcAverage() {
+        const ids = getSelectedIds();
+        if(!ids.length) return alert("Selecciona tests");
+        const docs = dashboardData.filter(d => ids.includes(d.id));
+        let avg = {1:0, 2:0, 3:0, 4:0, 5:0, 6:0, 7:0, 8:0, 9:0};
+        docs.forEach(d => { for(let i=1; i<=9; i++) avg[i] += d.scores[i]; });
+        for(let i=1; i<=9; i++) avg[i] = Math.round(avg[i] / docs.length);
+        renderResultsChart(avg, `Promedio (${docs.length} tests)`);
+        showView('view-results');
+    }
+
+    // --- NUEVA EXPORTACIÓN DETALLADA ---
+    function exportDetailedCSV() {
+        const ids = getSelectedIds();
+        if(!ids.length) return alert("Selecciona al menos un test para exportar.");
+        const docs = dashboardData.filter(d => ids.includes(d.id));
+        
+        // Cabecera CSV
+        let csv = "data:text/csv;charset=utf-8,";
+        csv += "Fecha Test,Eneatipo Dominante,Pregunta,Tipo Eneagrama Pregunta,Valor (1-5)\n";
+
+        docs.forEach(doc => {
+            const dateStr = doc.date.toDate().toLocaleDateString();
+            const topType = typeNames[doc.topType].replace(',', ''); 
+            
+            // Recorremos las respuestas guardadas
+            if(doc.rawAnswers && Array.isArray(doc.rawAnswers)) {
+                doc.rawAnswers.forEach(ans => {
+                    // Limpiamos comas del texto para no romper CSV
+                    const safeText = ans.text.replace(/,/g, ';');
+                    csv += `${dateStr},${topType},"${safeText}",${ans.type},${ans.val}\n`;
+                });
+            }
+        });
+
+        const encodedUri = encodeURI(csv);
+        const link = document.createElement("a");
+        link.setAttribute("href", encodedUri);
+        link.setAttribute("download", "eneagrama_detalle.csv");
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }
+
+    function deleteSelected() {
+        const ids = getSelectedIds();
+        if(!ids.length || !confirm("¿Borrar?")) return;
+        const batch = db.batch();
+        ids.forEach(id => batch.delete(db.collection('results').doc(id)));
+        batch.commit().then(() => { showDashboard(); alert("Borrados"); });
+    }
+
+    function downloadPDF() { html2pdf().from(document.getElementById('view-results')).save('resultado.pdf'); }
+</script>
+</body>
+</html>
